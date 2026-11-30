@@ -4,6 +4,10 @@
 
 The package has no runtime dependencies and does not depend on any RPC framework.
 
+The separate [middleware](./middleware) module provides `http.Middleware` for
+Hertz and `rpc.Middleware` for unary gRPC. Each service supplies its existing
+error response contract when it registers the middleware.
+
 ## Install
 
 ```sh
