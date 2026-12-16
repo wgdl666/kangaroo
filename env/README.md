@@ -10,7 +10,7 @@
 
 `ppe_` is the preview-class prefix. Multiple previews may exist (`ppe_exhibition`, `ppe_preview`). `IsPPE()` only means the process is in the preview class.
 
-Known service names: `wghub`, `user-center`, `user-memory`, `modelhub`, `wardrober`, `wgops`.
+Known service names: `wghub`, `user-center`, `user-memory`, `modelhub`, `wardrober`, `wgops`, `wgstudio`.
 
 No runtime dependencies.
 

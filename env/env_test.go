@@ -98,3 +98,14 @@ func TestMustInitInvalidRegionPanics(t *testing.T) {
 	}()
 	MustInit()
 }
+
+func TestStudioRegions(t *testing.T) {
+	defer resetGlobals()
+	for _, pair := range [][2]string{{"dev", "CN"}, {"ppe_exhibition", "US"}} {
+		withEnv(t, ServiceStudio, pair[0], pair[1])
+		MustInit()
+		if ServiceName != "wgstudio" || Env != pair[0] || Region != pair[1] {
+			t.Fatal("invalid Studio identity")
+		}
+	}
+}

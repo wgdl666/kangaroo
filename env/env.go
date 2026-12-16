@@ -30,6 +30,7 @@ const (
 	ServiceModelHub   = "modelhub"
 	ServiceWardrober  = "wardrober"
 	ServiceOps        = "wgops"
+	ServiceStudio     = "wgstudio"
 )
 
 // Package-level platform env, populated by MustInit.
@@ -46,6 +47,7 @@ var allowedServices = map[string]struct{}{
 	ServiceModelHub:   {},
 	ServiceWardrober:  {},
 	ServiceOps:        {},
+	ServiceStudio:     {},
 }
 
 // MustInit reads XX_WG_SERVICE_NAME / XX_WG_ENV / XX_WG_REGION into package globals.
