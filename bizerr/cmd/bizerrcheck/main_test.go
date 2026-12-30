@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,6 +53,53 @@ func expect(t *testing.T, o options, pass bool, want ...string) {
 			t.Fatalf("missing %q: %s %v", w, b.String(), e)
 		}
 	}
+}
+
+func TestServiceDiagnostics(t *testing.T) {
+	o, _, git := fixture(t)
+	o.service, o.head = "unregistered-repo", "missing-revision"
+	if err := check(o, io.Discard); err == nil || !strings.Contains(err.Error(), `unregistered service "unregistered-repo"`) {
+		t.Fatalf("expected service validation before revision lookup, got %v", err)
+	}
+	o.service, o.head = "", ""
+	git("remote", "remove", "origin")
+	err := check(o, io.Discard)
+	var cause *exec.ExitError
+	if !errors.As(err, &cause) || !strings.Contains(err.Error(), "git remote") || !strings.Contains(err.Error(), "-service") {
+		t.Fatalf("expected the git error and manual override, got %v", err)
+	}
+	o.service = "wgUserCenter"
+	expect(t, o, true, "wgUserCenter (12)")
+}
+
+// 仅第一次写入失败，防止最后一行汇总成功掩盖前面的复核提示丢失。
+type failFirstWrite struct{ failed bool }
+
+func (w *failFirstWrite) Write(p []byte) (int, error) {
+	if !w.failed {
+		w.failed = true
+		return 0, io.ErrClosedPipe
+	}
+	return len(p), nil
+}
+
+func TestReportWriteFailure(t *testing.T) {
+	o, put, git := fixture(t)
+	checkWrite := func() {
+		t.Helper()
+		if err := check(o, &failFirstWrite{}); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("expected output error, got %v", err)
+		}
+	}
+	checkWrite()
+	put("review.go", "package user\nimport \"encoding/json\"\nfunc load() error { return json.Unmarshal(nil, nil) }\n")
+	expect(t, o, true, "1 manual review")
+	checkWrite()
+	git("remote", "remove", "origin")
+	o.registryOnly = true
+	put(registryPath, `[{"service":"wgUserCenter","prefix":12}]`)
+	expect(t, o, true, "1 unique service prefixes")
+	checkWrite()
 }
 
 func TestStatementAndCandidate(t *testing.T) {
