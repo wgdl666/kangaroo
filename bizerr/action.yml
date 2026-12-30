@@ -1,0 +1,33 @@
+name: WG business error check
+description: Check registered error codes and changed Go statements without building the target service.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-go@v6
+      with:
+        go-version: '1.26.x'
+        cache: false
+    - name: Check service error codes
+      shell: bash
+      # Run the checker from the shared action, never from the service's checkout.
+      working-directory: ${{ github.action_path }}
+      env:
+        GOWORK: 'off'
+        GOTOOLCHAIN: local
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        SERVICE: ${{ github.event.repository.name }}
+      run: |
+        set -euo pipefail
+        args=(-repo "$GITHUB_WORKSPACE" -head "$GITHUB_SHA")
+        if [[ "$GITHUB_EVENT_NAME" == push && "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+          echo 'Initial push, checking the full tree'
+        else
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing base commit' >&2; exit 1; }
+          args+=(-base "$BASE_SHA")
+        fi
+        go run -mod=readonly ./cmd/bizerrcheck -service "$SERVICE" "${args[@]}"

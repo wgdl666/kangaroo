@@ -1,0 +1,44 @@
+name: Business errors
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  bizerr:
+    name: ERR-01
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Test business errors and protect service assignments
+        shell: bash
+        working-directory: bizerr
+        env:
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          args=(-repo "$GITHUB_WORKSPACE" -head "$GITHUB_SHA")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            echo 'Initial push, checking the full tree'
+          else
+            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing base commit' >&2; exit 1; }
+            args+=(-base "$BASE_SHA")
+          fi
+          go test -mod=readonly ./...
+          go run -mod=readonly ./cmd/bizerrcheck -check-registry "${args[@]}"
