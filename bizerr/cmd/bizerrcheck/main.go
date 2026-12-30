@@ -44,6 +44,25 @@ func main() {
 }
 
 func check(o options, out io.Writer) error {
+	// 先确认服务归属，避免版本或源码读取失败掩盖服务名配置错误。登记表自检不依赖服务仓库。
+	var prefix int
+	if !o.registryOnly {
+		names, err := registry.Parse(registry.Services)
+		if err != nil {
+			return err
+		}
+		if o.service == "" {
+			remote, err := o.repo.git("remote", "get-url", "origin")
+			if err != nil {
+				return fmt.Errorf("cannot infer service from origin, provide -service: %w", err)
+			}
+			o.service = strings.TrimSuffix(path.Base(strings.TrimSpace(string(remote))), ".git")
+		}
+		var ok bool
+		if prefix, ok = names[strings.ToLower(o.service)]; !ok {
+			return fmt.Errorf("unregistered service %q", o.service)
+		}
+	}
 	root, err := o.repo.git("rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
@@ -79,23 +98,10 @@ func check(o options, out io.Writer) error {
 				return err
 			}
 		}
-		fmt.Fprintf(out, "ERR-01: %d unique service prefixes\n", len(current))
-		return nil
-	}
-	names, err := registry.Parse(registry.Services)
-	if err != nil {
-		return err
-	}
-	if o.service == "" {
-		remote, e := o.repo.git("remote", "get-url", "origin")
-		if e != nil {
-			return fmt.Errorf("provide -service when origin is unavailable")
+		if _, err := fmt.Fprintf(out, "ERR-01: %d unique service prefixes\n", len(current)); err != nil {
+			return fmt.Errorf("write registry summary: %w", err)
 		}
-		o.service = strings.TrimSuffix(path.Base(strings.TrimSpace(string(remote))), ".git")
-	}
-	prefix, ok := names[strings.ToLower(o.service)]
-	if !ok {
-		return fmt.Errorf("unregistered service %q", o.service)
+		return nil
 	}
 	s := &scan{out: out, prefix: prefix, modules: map[string]string{}, otherConstants: map[string]bool{}}
 	for file, data := range after {
@@ -138,7 +144,12 @@ func check(o options, out io.Writer) error {
 			return err
 		}
 	}
-	fmt.Fprintf(out, "ERR-01 %s (%02d): %d codes, %d violation(s), %d manual review(s)\n", o.service, prefix, len(current), s.errors, s.reviews)
+	if s.writeErr == nil {
+		_, s.writeErr = fmt.Fprintf(out, "ERR-01 %s (%02d): %d codes, %d violation(s), %d manual review(s)\n", o.service, prefix, len(current), s.errors, s.reviews)
+	}
+	if s.writeErr != nil {
+		return fmt.Errorf("write ERR-01 report (violations=%d, manual reviews=%d): %w", s.errors, s.reviews, s.writeErr)
+	}
 	if s.errors > 0 {
 		return fmt.Errorf("ERR-01 violations found")
 	}
@@ -147,6 +158,7 @@ func check(o options, out io.Writer) error {
 
 type scan struct {
 	out                     io.Writer
+	writeErr                error
 	modules                 map[string]string
 	otherConstants          map[string]bool
 	prefix, errors, reviews int
@@ -160,7 +172,10 @@ func (s *scan) report(pos token.Position, review bool, format string, args ...an
 	} else {
 		s.errors++
 	}
-	fmt.Fprintf(s.out, "%s:%d: %s ERR-01 %s\n", pos.Filename, pos.Line, level, fmt.Sprintf(format, args...))
+	// 保留首次输出错误，仍统计全部问题，避免丢失复核项后误报成功。
+	if s.writeErr == nil {
+		_, s.writeErr = fmt.Fprintf(s.out, "%s:%d: %s ERR-01 %s\n", pos.Filename, pos.Line, level, fmt.Sprintf(format, args...))
+	}
 }
 
 func goFiles(files map[string][]byte) []string {
